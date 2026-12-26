@@ -1,0 +1,9 @@
+torch>=2.8,<2.15
+torchvision>=0.23,<0.30
+ultralytics==8.4.142
+numpy>=2.0,<3
+opencv-python>=4.7.0,!=4.13.0.90
+Pillow>=10
+PyYAML>=6
+scipy>=1.10
+pycocotools==2.0.11

@@ -1,0 +1,31 @@
+nc: 10
+scale: s
+scales:
+  s: [0.50, 0.50, 1024]
+reg_max: 16
+end2end: false
+
+backbone:
+  - [-1, 1, Conv, [64, 3, 2]]
+  - [-1, 1, Conv, [128, 3, 2]]
+  - [-1, 2, C3k2, [256, false, 0.25]]
+  - [-1, 1, NAPDown, [256]]
+  - [-1, 2, C3k2, [512, false, 0.25]]
+  - [-1, 1, NAPDown, [512]]
+  - [-1, 2, C3k2, [512, true]]
+  - [-1, 1, NAPDown, [1024]]
+  - [-1, 2, C3k2, [1024, true]]
+  - [-1, 1, SPPF, [1024, 5]]
+  - [-1, 2, C2PSA, [1024]]
+
+head:
+  - [10, 1, nn.Upsample, [null, 2, nearest]]
+  - [[-1, 6, 4], 1, APF, [[512, 256, 256], 96, 40]]
+  - [-1, 2, C3k2, [512, false]]
+  - [13, 1, nn.Upsample, [null, 2, nearest]]
+  - [[-1, 4], 1, Concat, [1]]
+  - [-1, 2, C3k2, [256, false]]
+  - [16, 1, nn.Upsample, [null, 2, nearest]]
+  - [[-1, 2, 0], 1, APF, [[128, 128, 32], 24, 160]]
+  - [-1, 2, C3k2, [128, false]]
+  - [[19, 13], 1, Detect, [nc]]
