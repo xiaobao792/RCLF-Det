@@ -113,10 +113,6 @@ python predict.py --dataset visdrone --weights ../runs/visdrone/weights/best.pt 
 
 The outputs are `prediction.jpg` and `prediction.json`. The JSON stores class IDs, names, scores and original-image pixel boxes in xyxy order. The default display threshold is 0.25. Use `--conf` to adjust it. Use the validation entry point for quantitative comparisons.
 
-## Implementation and attribution
-
-- [Model assembly](models/rclf_det.py) reads [the model configuration](configs/rclf_det_s.yaml) and uses [COCO parameter transfer](utils/initialization.py). The configuration adapts the [RAFDE architecture](https://github.com/b-yanchao/RAFDE/blob/main/yolo11-ACat-new-tiny-HDown.yaml) (AGPL-3.0-or-later). Use `models.build_model` to construct the custom graph.
-- [DOT-Neck](models/dot_neck.py), [NAPDown](models/napdown.py) and [the shared layers](models/layers.py) adapt alignment, coordinate features, response reconstruction and grouped attention from [RAFDE](https://github.com/b-yanchao/RAFDE) (AGPL-3.0-or-later) and [EMA](https://github.com/YOLOonMe/EMA-attention-module). NAPDown uses route coefficients 0.75 and 0.25, polynomial channel mixing and adaptive support pooling.
-- [APF](models/apf.py) adapts the polynomial recurrence and initialization of the three-pair cell from [PolyNeXt](https://github.com/jjwang8/PolyNeXt/tree/be990cbcc898f67b8ed1f8c66a37ae61c73ff65a) (Apache-2.0). The two fusion sites use widths 96 and 24, residual projections and a single FP32 retry for nonfinite cell outputs. AI-TODv2 and SeaDronesSee also use activation recomputation during training.
+for nonfinite cell outputs. AI-TODv2 and SeaDronesSee also use activation recomputation during training.
 
 RCLF-Det is provided under [AGPL-3.0](LICENSE). See the [Apache-2.0 license](LICENSE-APACHE-2.0) for the PolyNeXt-derived components. [Ultralytics](https://github.com/ultralytics/ultralytics/tree/v8.4.142), datasets and external weights retain their respective licenses and usage terms.
