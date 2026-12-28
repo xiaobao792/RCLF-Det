@@ -115,4 +115,3 @@ The outputs are `prediction.jpg` and `prediction.json`. The JSON stores class ID
 
 for nonfinite cell outputs. AI-TODv2 and SeaDronesSee also use activation recomputation during training.
 
-RCLF-Det is provided under [AGPL-3.0](LICENSE). See the [Apache-2.0 license](LICENSE-APACHE-2.0) for the PolyNeXt-derived components. [Ultralytics](https://github.com/ultralytics/ultralytics/tree/v8.4.142), datasets and external weights retain their respective licenses and usage terms.
