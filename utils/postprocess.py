@@ -33,13 +33,7 @@ def extract_candidates(decoded_per_image, *, nc=10, conf=.001, max_wh=7680.):
         candidates = torch.cat((boxes, scores, torch.zeros_like(scores).float()), 1)
     candidates = candidates.cpu().float().contiguous()
     shifted = candidates[:, :4] + candidates[:, 5:6] * float(max_wh)
-    array = candidates.numpy()
-    return array, shifted.numpy(), {
-        "input_queries": int(raw.shape[0]), "eligible_queries": int(eligible.sum()),
-        "candidates": len(array), "decoder_dtype": str(decoded_per_image.dtype),
-        "candidate_dtype": "float32", "multi_label": True,
-        "strict_confidence": True, "class_offset": float(max_wh),
-    }
+    return candidates.numpy(), shifted.numpy()
 
 
 @torch.no_grad()

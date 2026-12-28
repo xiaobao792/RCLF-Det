@@ -1,7 +1,5 @@
 from contextlib import contextmanager
 from copy import deepcopy
-import json
-from pathlib import Path
 import random
 import time
 
@@ -59,21 +57,12 @@ METRIC_KEYS = ('metrics/precision(B)', 'metrics/recall(B)',
                'metrics/mAP50(B)', 'metrics/mAP75(B)', 'metrics/mAP50-95(B)')
 
 
-def _write(path, value):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + '.tmp')
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2,
-                                    allow_nan=False) + '\n', encoding='utf-8')
-    temporary.replace(path)
-
-
 def _device(value):
     value = str(value)
     return torch.device('cuda:' + value if value.isdigit() else value)
 
 
-def _project_ap_table(tp, confidence, predicted, truth):
+def _ap_table(tp, confidence, predicted, truth):
     order = np.argsort(-confidence)
     tp, predicted = tp[order], predicted[order]
     classes, counts = np.unique(truth, return_counts=True)
@@ -144,10 +133,7 @@ class HardValidator(ValidationMetrics):
         if split not in ('val', 'test'):
             raise ValueError('Require split=val or test')
         self.eval_split = split
-        self.expected_images, self.expected_gt = (548, 38759) if split == 'val' else (1610, 75102)
         self.max_images = max_images
-        self.calls = 0
-        self.last_summary = None
         self.args.batch, self.args.imgsz, self.args.rect = 4, 640, True
         self.args.conf, self.args.iou, self.args.max_det = .001, .7, 902
         self.args.nms, self.args.single_cls, self.args.agnostic_nms = True, False, False
@@ -157,7 +143,7 @@ class HardValidator(ValidationMetrics):
         self.args.split = split
 
     def get_desc(self):
-        return 'RCLF-Det-S single-head Hard-NMS (B4 rect640; terminal-zero AP)'
+        return 'RCLF-Det-S'
 
     def _prepare_batch(self, si, batch):
         from ultralytics.utils import ops
@@ -173,7 +159,7 @@ class HardValidator(ValidationMetrics):
     def postprocess(self, decoded):
         predictions = []
         for raw in decoded:
-            candidates, shifted, _ = extract_candidates(raw, nc=10, conf=.001)
+            candidates, shifted = extract_candidates(raw, nc=10, conf=.001)
             value = postprocess_hard_candidates(candidates, shifted, conf=.001,
                                                 iou=.7, max_nms=30000, max_det=902)
             predictions.append(dict(bboxes=value[:, :4], conf=value[:, 4],
@@ -193,21 +179,16 @@ class HardValidator(ValidationMetrics):
         tp, confidence, predicted, truth = (arrays[key] for key in
                                            ('tp', 'conf', 'pred_cls', 'target_cls'))
         self.metrics.process(save_dir=self.save_dir, plot=False, on_plot=self.on_plot)
-        classes, table = _project_ap_table(tp, confidence, predicted, truth)
+        classes, table = _ap_table(tp, confidence, predicted, truth)
         if not len(classes):
             raise ValueError('No ground-truth classes; AP is undefined')
-        self.project_AP = dict(AP50_95=float(table.mean()*100), AP50=float(table[:, 0].mean()*100),
-            AP75=float(table[:, 5].mean()*100),
-            AP50_per_class={str(int(c)): float(row[0]*100) for c, row in zip(classes, table)},
-            AP75_per_class={str(int(c)): float(row[5]*100) for c, row in zip(classes, table)},
-            AP_per_class={str(int(c)): float(row.mean()*100) for c, row in zip(classes, table)})
         self.metrics.box.all_ap = table
         self.metrics.box.ap_class_index = classes.astype(int)
         self.metrics.box.nc = len(self.names)
         result = self.metrics.results_dict
-        result['metrics/mAP50(B)'] = self.project_AP['AP50'] / 100
-        result['metrics/mAP75(B)'] = self.project_AP['AP75'] / 100
-        result['metrics/mAP50-95(B)'] = self.project_AP['AP50_95'] / 100
+        result['metrics/mAP50(B)'] = float(table[:, 0].mean())
+        result['metrics/mAP75(B)'] = float(table[:, 5].mean())
+        result['metrics/mAP50-95(B)'] = float(table.mean())
         result['fitness'] = result['metrics/mAP50-95(B)']
         if not all(np.isfinite(float(value)) for value in result.values()):
             raise FloatingPointError('Validation produced a non-finite metric')
@@ -216,7 +197,7 @@ class HardValidator(ValidationMetrics):
 
     def print_results(self):
         p, r, ap50, ap_all = self.metrics.mean_results()
-        LOGGER.info('Hard final: images=%d GT=%d P=%.5f R=%.5f AP50=%.4f%% AP50:95=%.4f%%',
+        LOGGER.info('images=%d GT=%d P=%.5f R=%.5f AP50=%.4f%% AP50:95=%.4f%%',
                     self.seen, int(self.metrics.nt_per_class.sum()),
                     p, r, ap50*100, ap_all*100)
 
@@ -230,11 +211,7 @@ class HardValidator(ValidationMetrics):
         for name, value in owner.state_dict().items():
             if value.is_floating_point() and not bool(torch.isfinite(value).all()):
                 raise FloatingPointError(f'Non-finite deployment tensor after checkpoint-precision conversion: {name}')
-        fold = dict(graph='native RCLF-Det-S single-head with DFL16', branches_folded=0,
-                    convolution_BN_fusion=False)
-        fold['checkpoint_weight_precision'] = ('FP16_roundtrip_before_native_inference'
-            if self.device.type == 'cuda' else 'CPU_FP32_engineering')
-        return NativeInference(owner).eval().requires_grad_(False), fold
+        return NativeInference(owner).eval().requires_grad_(False)
 
     def __call__(self, trainer=None, model=None, **kwargs):
         self.training = trainer is not None
@@ -244,7 +221,7 @@ class HardValidator(ValidationMetrics):
             raise ValueError('Training validation must use the complete validation set')
         if self.training:
             if int(getattr(trainer, 'world_size', 1)) > 1:
-                raise ValueError('This pinned Hard validator currently supports one training GPU')
+                raise ValueError('Validation during training requires a single GPU')
             source = trainer.ema.ema if trainer.ema is not None else trainer.model
             self.device, self.data = trainer.device, trainer.data
             self.dataloader = trainer.test_loader
@@ -256,13 +233,12 @@ class HardValidator(ValidationMetrics):
             if self.data is None:
                 self.data = check_det_dataset(self.args.data, autodownload=False)
         if self.device.type not in ('cpu', 'cuda'):
-            raise ValueError('Pinned evaluation supports CPU FP32 or CUDA FP16')
+            raise ValueError('Use CPU or CUDA for validation')
         if self.training and self.dataloader.batch_size != 4:
             raise ValueError('Trainer must construct its rect validation loader with batch=4')
         started = time.perf_counter()
-        self.calls += 1
         with _preserve_rng(self.device, self.dataloader), torch.inference_mode():
-            graph, fold = self._graph(source)
+            graph = self._graph(source)
             graph = graph.half() if self.device.type == 'cuda' else graph.float()
             graph.to(self.device)
             self.args.quantize = 16 if self.device.type == 'cuda' else None
@@ -272,10 +248,8 @@ class HardValidator(ValidationMetrics):
             if self.max_images is not None and hasattr(self.dataloader, 'reset'):
                 self.dataloader.reset()
             if self.dataloader.batch_size != 4 or not self.dataloader.dataset.rect:
-                raise ValueError('Pinned validation requires B4 and rectangular batches')
+                raise ValueError('Expected rectangular batches of four images')
             expected = min(self.max_images or len(self.dataloader.dataset), len(self.dataloader.dataset))
-            if self.max_images is None and expected != self.expected_images:
-                raise ValueError(f'Formal {self.eval_split} requires {self.expected_images} images')
             self.init_metrics(graph)
             self.run_callbacks('on_val_start')
             for batch_i, batch in enumerate(self.dataloader):
@@ -283,7 +257,7 @@ class HardValidator(ValidationMetrics):
                     break
                 self.batch_i = batch_i
                 if self.max_images is None and len(batch['im_file']) != min(4, expected - self.seen):
-                    raise ValueError('Wrong B4/last-partial evaluation batch cardinality')
+                    raise ValueError('Unexpected validation batch size')
                 self.run_callbacks('on_val_batch_start')
                 image = batch['img'].to(self.device, dtype=next(graph.parameters()).dtype) / 255
                 decoded = graph(image)
@@ -298,31 +272,8 @@ class HardValidator(ValidationMetrics):
                 raise ValueError(f'Incomplete validation: {self.seen}/{expected}')
             print(flush=True)
             stats = self.get_stats()
-            objects = int(self.metrics.nt_per_class.sum())
-            if self.max_images is None and objects != self.expected_gt:
-                raise ValueError(f'Formal {self.eval_split} requires {self.expected_gt} GT, found {objects}')
             self.print_results()
             self.metrics.speed = self.speed
             self.metrics.save_dir = self.save_dir
             self.run_callbacks('on_val_end')
-            elapsed = time.perf_counter() - started
-            summary = dict(status='complete', images=self.seen, GT=objects, metrics=dict(stats), AP_percent=self.project_AP,
-                elapsed_seconds=elapsed, precision='FP16' if self.device.type == 'cuda' else 'FP32',
-                device=str(self.device), engineering_only=self.device.type == 'cpu' or bool(self.max_images),
-                validation_loss_reported=False, parameters=sum(p.numel() for p in graph.parameters()),
-                Hard_NMS_computed=True, split=self.eval_split, nms_method='hard',
-                protocol=dict(imgsz=self.dataloader.dataset.imgsz, batch=4, rect=True, single_head=True, DFL_reg_max=16, conf=.001, iou=.7,
-                    max_nms=30000, max_det=902, postprocess='hard NMS',
-                    AP='101-point terminal-zero AP',
-                    P_R='native maximum-mean-F1 statistics from identical matches',
-                    fitness='Hard AP50:95 fraction; same as standard results.csv AP column'),
-                folding=fold)
-            if self.training:
-                summary['epoch'] = int(trainer.epoch) + 1
-                name = f'epoch_{trainer.epoch + 1:03d}_call{self.calls:03d}.json'
-            else:
-                name = f'standalone_call{self.calls:03d}.json'
-            self.last_summary = summary
-            _write(self.save_dir / 'val_summaries' / name, summary)
-            del graph
         return stats

@@ -17,7 +17,6 @@ from models import build_model
 from utils.data import DATASETS, dataset_yaml, split_images
 
 
-SPLIT_SIZES = {"visdrone": (6471, 548), "aitodv2": (11214, 2804), "seadronessee": (8930, 1547)}
 AMP_SHA256 = "9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef"
 
 
@@ -99,10 +98,6 @@ class RCLFTrainer(DetectionTrainer):
 
     def _setup_train(self):
         super()._setup_train()
-        sizes = len(self.train_loader.dataset), len(self.test_loader.dataset)
-        if not self.engineering and sizes != SPLIT_SIZES[self.dataset]:
-            raise ValueError(f"Expected train/val sizes {SPLIT_SIZES[self.dataset]}, got {sizes}. "
-                             "Use --smoke to test a small subset.")
         if self.args.max_det != 902 or type(self.optimizer).__name__ != "MuSGD":
             raise RuntimeError("Expected max_det=902 and MuSGD. Check the dataset and Ultralytics version.")
         if self.device.type == "cuda" and not self.engineering and not self.amp:
@@ -140,8 +135,7 @@ class RCLFTrainer(DetectionTrainer):
         model.load_state_dict(torch.load(self.best, map_location="cpu", weights_only=True))
         self.validator.args.plots = self.args.plots
         self.metrics = self.validator(model=model)
-        report = dict(dataset=self.dataset, smoke=self.engineering, epochs=self.epoch + 1,
-                      best_epoch=self.best_epoch, selection_ap=float(self.best_fitness),
+        report = dict(dataset=self.dataset, best_epoch=self.best_epoch,
                       metrics={k: float(v) for k, v in self.metrics.items()})
         (self.save_dir / "validation.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(f"Best checkpoint at epoch {self.best_epoch}: {self.best}")

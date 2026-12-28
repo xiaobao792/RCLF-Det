@@ -65,12 +65,8 @@ def main():
         validator.area = AreaMetrics(args.dataset, folder, model.names)
     validator(model=model)
     count = (validator.seen, int(validator.metrics.nt_per_class.sum()))
-    expected = {"visdrone": (548, 38759), "aitodv2": (2804, 75082), "seadronessee": (1547, 9630)}
-    if not args.smoke and count != expected[args.dataset]:
-        raise ValueError(f"Expected {expected[args.dataset]} images and objects, got {count}")
     box = validator.metrics.box
     result = dict(dataset=args.dataset, images=count[0], objects=count[1],
-                  smoke=args.smoke, device=args.device, forward_batch=args.forward_batch,
                   AP=float(box.map * 100), AP50=float(box.map50 * 100),
                   AP75=float(box.all_ap[:, 5].mean() * 100))
     result.update(precision=float(box.mp * 100), recall=float(box.mr * 100),

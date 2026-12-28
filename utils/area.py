@@ -119,7 +119,7 @@ class AreaMetrics:
             by_category.append(evaluator.eval["precision"][:, :, 0, 1:, -1].copy())
             del evaluator, dt, detections
         values = np.stack(by_category)
-        result = {"area_max_dets": self.max_dets}
+        result = {}
         for i, key in enumerate(("AP_s", "AP_m", "AP_l")):
             valid = values[..., i]
             valid = valid[valid > -1]

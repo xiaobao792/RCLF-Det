@@ -45,7 +45,7 @@ def main():
     rgb = np.ascontiguousarray(canvas[:, :, ::-1].transpose(2, 0, 1))
     tensor = torch.from_numpy(rgb)[None].to(device, dtype=next(model.parameters()).dtype) / 255
     decoded = model(tensor)[0][0]
-    candidates, shifted, _ = extract_candidates(decoded, nc=model.nc, conf=args.conf)
+    candidates, shifted = extract_candidates(decoded, nc=model.nc, conf=args.conf)
     detections = postprocess_hard_candidates(candidates, shifted, conf=args.conf)
     scale_boxes(canvas.shape[:2], detections[:, :4], image.shape[:2])
     results = []

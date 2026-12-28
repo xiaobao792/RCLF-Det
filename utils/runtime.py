@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def _no_download(*args, **kwargs):
-    raise FileNotFoundError("Automatic downloads are off. See the resource links in README.md.")
+    raise FileNotFoundError("Automatic downloads are off. Supply the required file locally.")
 
 
 def _font(font="Arial.ttf"):

@@ -13,7 +13,7 @@ def initialize_from_coco(model, path):
     path = Path(path).expanduser()
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != COCO_SHA256:
-        raise ValueError(f"Unexpected checkpoint {path}. Use the COCO yolo11s.pt linked in the README.")
+        raise ValueError(f"Unexpected checkpoint {path}. Use the official COCO yolo11s.pt checkpoint.")
     checkpoint = torch.load(BytesIO(data), map_location="cpu", weights_only=False)
     source = (checkpoint.get("ema") or checkpoint["model"]).float()
 
